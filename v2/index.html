@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>琴譜變演奏 v0.2 測試版</title>
+<meta name="description" content="影片加簡譜同步播放：左上影片、右邊即時資訊、底部簡譜跟著亮，也能切換成鋼琴落鍵畫面">
+<link rel="stylesheet" href="style.css?v=0.2.0">
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn" id="btnMenu" aria-label="開啟選單" data-tip="選單：曲庫、我的影片、說明">☰</button>
+  <div class="title-wrap">
+    <h1 id="songTitle">琴譜變演奏</h1>
+    <div class="subtitle" id="songSub">載入中…</div>
+  </div>
+  <button class="icon-btn" id="btnKebab" aria-label="更多設定" data-tip="更多設定">⋮</button>
+  <div class="kebab-menu" id="kebabMenu" role="menu" hidden>
+    <button role="menuitem" id="optTap">對拍：記錄每小節的時間</button>
+    <button role="menuitem" id="optClearTap">清除這支影片的對拍</button>
+    <button role="menuitem" id="optLabel">音名顯示：<span id="optLabelVal">Do Re Mi</span></button>
+    <button role="menuitem" id="optLeft">左手伴奏：<span id="optLeftVal">開</span></button>
+    <button role="menuitem" id="optSound">聲音測試（iPhone 沒聲音時按）</button>
+    <button role="menuitem" id="optRestart">從頭開始</button>
+  </div>
+</header>
+
+<nav class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">琴譜變演奏 <span class="ver" id="verTag"></span></div>
+  <div class="drawer-sec">曲庫</div>
+  <div id="songList"></div>
+  <div class="drawer-sec">其他</div>
+  <button class="drawer-item" data-view="videos">🎬 選演奏影片（pCloud）</button>
+  <button class="drawer-item" data-view="about">ℹ️ 說明與版本</button>
+  <a class="drawer-item" href="../">↩ 回到舊版首頁</a>
+</nav>
+<div class="scrim" id="scrim" hidden></div>
+
+<main class="layout">
+  <section class="play" id="viewPlay">
+    <!-- 左上：影片 -->
+    <div class="video-box" id="videoBox">
+      <video id="mainVideo" playsinline preload="metadata" hidden></video>
+      <div class="video-empty" id="videoEmpty">
+        <div class="ve-icon">🎹</div>
+        <div class="ve-title">現在是瀏覽器合成鋼琴</div>
+        <div class="muted">要看自己的演奏影片，從 pCloud 選一支</div>
+        <button class="btn" data-view="videos">🎬 選 pCloud 影片</button>
+      </div>
+      <button class="video-close" id="btnCloseVideo" hidden data-tip="關掉影片，改回合成鋼琴">✕</button>
+      <div class="tap-bar" id="tapBar" hidden>
+        <button class="tap-btn" id="btnTap">第 1 小節開始時按這裡</button>
+        <div class="tap-side">
+          <button class="btn small" id="btnTapDone">完成</button>
+          <button class="btn small ghost" id="btnTapCancel">取消</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 手機：影片下方的精簡資訊列 -->
+    <div class="mini" id="mini">
+      <div class="mini-big" id="miniNow">—</div>
+      <div class="mini-meta"><div id="miniLine1">—</div><div id="miniLine2">—</div></div>
+      <div class="dots" id="miniDots"></div>
+    </div>
+
+    <!-- 底部：簡譜／落鍵 -->
+    <div class="strip" id="strip">
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-mode="jianpu" role="tab">簡譜</button>
+        <button class="tab" data-mode="roll" role="tab">鋼琴落鍵</button>
+        <span class="sync-tag" id="syncTag"></span>
+      </div>
+      <div class="jianpu" id="jianpu" aria-label="簡譜"></div>
+      <div class="canvas-wrap" id="canvasWrap" hidden><canvas id="roll"></canvas></div>
+      <div class="controls">
+        <button class="play-btn" id="btnPlay" aria-label="播放" data-tip="播放 / 暫停（空白鍵）">▶</button>
+        <input type="range" id="seek" min="0" max="64" step="0.25" value="0" aria-label="進度" data-tip="拖曳跳到曲子任一處">
+        <span class="time" id="timeText">0:00 / 0:00</span>
+        <label class="speed" data-tip="速度倍率：0.5 是慢一半，適合練習">
+          <span>速度</span>
+          <input type="range" id="speed" min="0.5" max="1.5" step="0.05" value="1" aria-label="速度">
+          <b id="speedVal">1.00×</b>
+        </label>
+      </div>
+    </div>
+
+    <!-- 右側資訊欄（電腦）／底部面板（手機） -->
+    <aside class="sheet" id="sheet">
+      <button class="sheet-handle" id="sheetHandle" aria-label="展開或收合資訊面板"><span></span>曲目資訊與原理</button>
+      <div class="sheet-body">
+        <div class="pi-head">
+          <div class="pi-title" id="piTitle">—</div>
+          <div class="pi-who" id="piWho">—</div>
+        </div>
+        <div class="now-cards">
+          <div class="ncard"><small>現在 <i class="tip-icon" data-tip="簡譜數字，下面是音名和頻率（每秒振動幾次）。">?</i></small>
+            <div class="nbig" id="nowDigit">—</div><div class="nsub" id="nowName">—</div></div>
+          <div class="ncard next"><small>下一個</small>
+            <div class="nbig" id="nextDigit">—</div><div class="nsub" id="nextName">—</div></div>
+        </div>
+        <div class="pi-rows">
+          <div class="pi-row"><span>調號 <i class="tip-icon" data-tip="1 = C 表示簡譜的 1（Do）彈 C。">?</i></span><b id="piKey">—</b></div>
+          <div class="pi-row"><span>拍號</span><span class="r"><b id="piMeter">—</b><span class="dots" id="piDots"></span></span></div>
+          <div class="pi-row"><span>速度 <i class="tip-icon" data-tip="BPM：每分鐘幾拍。原曲速度 × 速度倍率；對拍後是你影片的實際速度。">?</i></span><b id="nowBpm">—</b></div>
+          <div class="pi-row"><span>時間</span><b id="piTime">—</b></div>
+          <div class="pi-row"><span>小節</span><b id="piBar">—</b></div>
+        </div>
+        <details class="acc">
+          <summary>這首曲子</summary>
+          <div id="songInfo"></div>
+        </details>
+        <details class="acc">
+          <summary>簡譜怎麼看</summary>
+          <p>數字 1 到 7 是 Do 到 Si，0 是休止。數字上面加點是高八度，下面加點是低八度。</p>
+          <p>一個數字一拍；底下一條線是半拍；後面的「–」每條多一拍；後面的「.」多半拍。</p>
+        </details>
+        <details class="acc">
+          <summary>原理：音高和頻率</summary>
+          <p>鋼琴中央的 A（A4）是 440 Hz。每往上一個半音，頻率乘以 2 的 12 次方根（約 1.0595），所以 12 個半音後剛好變兩倍。</p>
+          <p class="formula">頻率 = 440 × 2<sup>(n − 69) ÷ 12</sup></p>
+        </details>
+        <details class="acc">
+          <summary>原理：拍子和秒數</summary>
+          <p>一拍的秒數 = 60 ÷ BPM。快樂頌原速 100 BPM，一拍 0.6 秒。</p>
+          <p>對拍以後，網站用你按下的每小節時間算速度，所以唱快唱慢簡譜都會跟上。</p>
+        </details>
+      </div>
+    </aside>
+  </section>
+
+  <section class="page" id="viewVideos" hidden>
+    <h2>選演奏影片</h2>
+    <p class="muted">影片放在 pCloud 公開資料夾，網站只讀清單；選好後回到主畫面播放，會跟目前選的曲子一起顯示。</p>
+    <div id="videoStatus" class="muted">尚未載入</div>
+    <ul id="videoList" class="video-list"></ul>
+    <button class="btn" id="btnReloadVideos">重新讀取清單</button>
+    <button class="btn ghost" data-view="play">← 回到主畫面</button>
+  </section>
+
+  <section class="page" id="viewAbout" hidden>
+    <h2>說明（v0.2 測試版）</h2>
+    <ul>
+      <li><b>沒選影片：</b>按 ▶ 由瀏覽器合成鋼琴聲，簡譜和落鍵跟著走。</li>
+      <li><b>選了影片：</b>按 ▶ 播影片的聲音，簡譜跟著影片的時間亮。</li>
+      <li><b>對拍：</b>影片唱快唱慢會對不準，按「⋮ → 對拍」，影片從頭播，每到一小節開始按一下（空白鍵也行），記好之後簡譜就跟著你的演唱。對拍存在這台裝置的瀏覽器裡。</li>
+      <li><b>點簡譜上的音</b>可以跳到那裡。</li>
+      <li>iPhone 沒聲音：先關掉側邊靜音鍵，再按「⋮ → 聲音測試」。</li>
+    </ul>
+    <h3>版本紀錄</h3>
+    <ul id="changelog"></ul>
+    <button class="btn ghost" data-view="play">← 回到主畫面</button>
+  </section>
+</main>
+
+<!-- Modal：只用在刪除確認 -->
+<div class="modal-scrim" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle">確定嗎？</h3>
+    <p id="modalText"></p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="modalNo">取消</button>
+      <button class="btn danger" id="modalYes">確定刪除</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script src="../config.js?v=0.2.0"></script>
+<script src="../songs.js?v=0.2.0"></script>
+<script src="../pcloud.js?v=0.2.0"></script>
+<script src="app.js?v=0.2.0"></script>
+</body>
+</html>
