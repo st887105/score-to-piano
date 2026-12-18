@@ -5,6 +5,7 @@
   font-family: system-ui, -apple-system, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text)}
 body{overflow:hidden}
 button{font:inherit;color:inherit;cursor:pointer}
