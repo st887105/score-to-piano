@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pCloud 影片測試頁｜琴譜變演奏</title>
+<style>
+body{font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:#0f1420;color:#e8ecf5;margin:0;padding:16px;line-height:1.6}
+h1{font-size:20px}.step{background:#171e2e;border:1px solid #2c3654;border-radius:12px;padding:12px;margin:10px 0}
+.ok{color:#3ddc97}.bad{color:#ff6b6b}.muted{color:#9aa5bf;font-size:13px}
+button{font:inherit;padding:8px 14px;border-radius:10px;border:1px solid #2c3654;background:#1f2840;color:inherit;margin:4px 0}
+video{width:100%;max-height:60vh;background:#000;border-radius:10px;margin-top:8px}
+pre{white-space:pre-wrap;font-size:12px;background:#000;padding:8px;border-radius:8px;max-height:200px;overflow:auto}
+</style>
+</head>
+<body>
+<h1>pCloud 影片測試頁</h1>
+<p class="muted">用手機和電腦各開一次。全部打勾、影片能播，就代表網站可以用這個 pCloud 資料夾。</p>
+<div class="step" id="s0">0. 裝置：<span id="ua"></span></div>
+<div class="step" id="s1">1. 連線 pCloud：<span id="r1">測試中…</span></div>
+<div class="step" id="s2">2. 讀取影片清單：<span id="r2">等待中</span><div id="list"></div></div>
+<div class="step" id="s3">3. 播放測試：<span id="r3">按上面任一支影片的「播放」</span><video id="vp" controls playsinline hidden></video></div>
+<div class="step"><b>紀錄</b><pre id="log"></pre><button id="copy">複製紀錄（有問題時貼給 Claude）</button></div>
+<script src="config.js"></script>
+<script src="pcloud.js"></script>
+<script>
+const $=id=>document.getElementById(id), CFG=window.APP_CONFIG;
+const log=m=>{$('log').textContent+=new Date().toLocaleTimeString()+'  '+m+'\n'};
+const mark=(id,ok,msg)=>{$(id).className=ok?'ok':'bad';$(id).textContent=(ok?'✔ ':'✘ ')+msg};
+$('ua').textContent=navigator.userAgent; log('UA: '+navigator.userAgent);
+(async()=>{
+  try{
+    const list=await PCloud.listVideos(CFG.pcloudCode);
+    mark('r1',true,'成功（'+PCloud.host()+'）'); log('連線成功 '+PCloud.host());
+    mark('r2',true,'找到 '+list.length+' 支影片'); log('影片數 '+list.length);
+    if(!list.length){$('list').innerHTML='<p class="muted">資料夾目前沒有影片，先放一支 MP4 進去再重新整理這頁。</p>';return;}
+    list.forEach(v=>{
+      const d=document.createElement('div'); d.className='muted';
+      d.textContent=v.path+'（'+PCloud.fmtSize(v.size)+'，'+(v.type||'未知格式')+'）';
+      const b=document.createElement('button'); b.textContent='▶ 播放';
+      b.onclick=async()=>{
+        $('r3').className='';$('r3').textContent='取得連結中…';
+        try{
+          const url=await PCloud.getLink(CFG.pcloudCode,v.fileid); log('取得連結：'+v.name+' → '+new URL(url).host);
+          const vp=$('vp'); vp.hidden=false; vp.src=url;
+          vp.onloadedmetadata=()=>{mark('r3',true,'可以播放：'+v.name+'（'+Math.round(vp.duration)+' 秒，'+vp.videoWidth+'×'+vp.videoHeight+'）');log('播放 OK '+v.name)};
+          vp.onerror=()=>{mark('r3',false,'這個瀏覽器播不了 '+v.name+'，可能是格式問題（建議 MP4 / H.264）');log('播放錯誤 '+v.name+' code='+(vp.error&&vp.error.code))};
+          vp.play().catch(()=>{});
+        }catch(e){mark('r3',false,e.message);log('連結錯誤 '+e.message)}
+      };
+      d.prepend(b,' '); $('list').appendChild(d);
+    });
+  }catch(e){mark('r1',false,e.message);mark('r2',false,'無法讀取');log('錯誤 '+e.message)}
+})();
+$('copy').onclick=()=>{navigator.clipboard.writeText($('log').textContent).then(()=>alert('已複製'),()=>alert('無法自動複製，請手動選取紀錄'))};
+</script>
+</body>
+</html>

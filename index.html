@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>琴譜變演奏</title>
+<meta name="claude:search" content="把樂譜變成鋼琴演奏的網頁：瀏覽器即時合成鋼琴聲，彩色方塊往下落到琴鍵上，顯示每個音的頻率和拍數。內建快樂頌、小星星等公有領域曲子，可調速度與音名顯示。類似落鍵式鋼琴教學遊戲。">
+<meta name="description" content="把樂譜變成有聲音、有落鍵畫面的鋼琴演奏">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn" id="btnMenu" aria-label="開啟選單" data-tip="選單：曲庫、我的影片、說明">☰</button>
+  <div class="title-wrap">
+    <h1 id="songTitle">琴譜變演奏</h1>
+    <div class="subtitle" id="songSub">載入中…</div>
+  </div>
+  <button class="icon-btn" id="btnKebab" aria-label="更多設定" data-tip="更多設定">⋮</button>
+  <div class="kebab-menu" id="kebabMenu" role="menu" hidden>
+    <button role="menuitem" id="optLabel">音名顯示：<span id="optLabelVal">C D E</span></button>
+    <button role="menuitem" id="optLeft">左手伴奏：<span id="optLeftVal">開</span></button>
+    <button role="menuitem" id="optSound">聲音測試（iPhone 沒聲音時按）</button>
+    <button role="menuitem" id="optRestart">從頭開始</button>
+  </div>
+</header>
+
+<nav class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">琴譜變演奏 <span class="ver" id="verTag"></span></div>
+  <div class="drawer-sec">曲庫</div>
+  <div id="songList"></div>
+  <div class="drawer-sec">其他</div>
+  <button class="drawer-item" data-view="videos">🎬 我的演奏影片（pCloud）</button>
+  <button class="drawer-item" data-view="about">ℹ️ 說明與版本</button>
+</nav>
+<div class="scrim" id="scrim" hidden></div>
+
+<main class="layout">
+  <section class="stage" id="viewPlay">
+    <div class="canvas-wrap" id="canvasWrap">
+      <canvas id="roll"></canvas>
+      <div class="tap-hint" id="tapHint">按 ▶ 開始演奏</div>
+    </div>
+    <div class="controls">
+      <button class="play-btn" id="btnPlay" aria-label="播放" data-tip="播放 / 暫停（空白鍵）">▶</button>
+      <input type="range" id="seek" min="0" max="64" step="0.25" value="0" aria-label="進度" data-tip="拖曳跳到曲子任一處">
+      <span class="time" id="timeText">0:00 / 0:00</span>
+      <label class="speed" data-tip="速度倍率：0.5 是慢一半，適合練習">
+        <span>速度</span>
+        <input type="range" id="speed" min="0.5" max="1.5" step="0.05" value="1" aria-label="速度">
+        <b id="speedVal">1.00×</b>
+      </label>
+    </div>
+  </section>
+
+  <section class="stage page" id="viewVideos" hidden>
+    <h2>我的演奏影片</h2>
+    <p class="muted">影片放在 pCloud 公開資料夾，網站只讀取清單、播放時才向 pCloud 要臨時連結。</p>
+    <div id="videoStatus" class="muted">尚未載入</div>
+    <video id="videoPlayer" controls playsinline preload="none" hidden></video>
+    <ul id="videoList" class="video-list"></ul>
+    <button class="btn" id="btnReloadVideos">重新讀取清單</button>
+    <button class="btn ghost" data-view="play">← 回到演奏</button>
+  </section>
+
+  <section class="stage page" id="viewAbout" hidden>
+    <h2>說明</h2>
+    <p>這個網站把樂譜轉成鋼琴演奏：聲音由瀏覽器即時合成，落下的方塊碰到琴鍵就是要彈的音。</p>
+    <ul>
+      <li>綠色方塊：右手旋律；橘色方塊：左手伴奏。</li>
+      <li>方塊長度＝音的長度，越長按越久。</li>
+      <li>iPhone 沒聲音：先關掉側邊靜音鍵，再按「⋮ → 聲音測試」。</li>
+    </ul>
+    <h3>版本紀錄</h3>
+    <ul id="changelog"></ul>
+    <button class="btn ghost" data-view="play">← 回到演奏</button>
+  </section>
+
+  <!-- 底部面板（手機）／右側欄（電腦） -->
+  <aside class="sheet" id="sheet">
+    <button class="sheet-handle" id="sheetHandle" aria-label="展開或收合數字面板"><span></span>即時數字</button>
+    <div class="sheet-body">
+      <div class="now-card">
+        <div class="now-name" id="nowName">—</div>
+        <div class="now-grid">
+          <div><small>頻率 <i class="tip-icon" data-tip="每秒振動幾次，單位 Hz。數字越大音越高；高八度剛好變兩倍。">?</i></small><b id="nowHz">—</b></div>
+          <div><small>時值 <i class="tip-icon" data-tip="這個音要按幾拍，換成秒數＝拍數 × 60 ÷ 每分鐘拍數。">?</i></small><b id="nowDur">—</b></div>
+          <div><small>速度 <i class="tip-icon" data-tip="BPM：每分鐘幾拍。原曲速度 × 速度倍率。">?</i></small><b id="nowBpm">—</b></div>
+          <div><small>進度</small><b id="nowCount">—</b></div>
+        </div>
+      </div>
+      <details class="acc" open>
+        <summary>這首曲子</summary>
+        <div id="songInfo"></div>
+      </details>
+      <details class="acc">
+        <summary>原理：音高和頻率</summary>
+        <p>鋼琴中央的 A（A4）是 440 Hz。每往上一個半音，頻率乘以 2 的 12 次方根（約 1.0595），所以 12 個半音後剛好變兩倍。</p>
+        <p class="formula">頻率 = 440 × 2<sup>(n − 69) ÷ 12</sup></p>
+        <p class="muted">n 是 MIDI 編號，中央 C（C4）是 60，算出來約 261.6 Hz。</p>
+      </details>
+      <details class="acc">
+        <summary>原理：拍子和秒數</summary>
+        <p>一拍的秒數 = 60 ÷ BPM。快樂頌原速 100 BPM，一拍 0.6 秒；附點四分音符 1.5 拍就是 0.9 秒。</p>
+      </details>
+    </div>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<script src="config.js"></script>
+<script src="songs.js"></script>
+<script src="pcloud.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
