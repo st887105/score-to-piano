@@ -69,7 +69,8 @@ a{color:inherit;text-decoration:none}
 
 /* 簡譜 */
 .jianpu{position:relative;flex:1;min-height:96px;overflow-x:auto;overflow-y:hidden;display:flex;align-items:center;padding:4px 12px;
-  scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+  scrollbar-width:thin;scrollbar-color:#3a4769 transparent;-webkit-overflow-scrolling:touch}
+.jianpu::-webkit-scrollbar{height:6px}.jianpu::-webkit-scrollbar-track{background:transparent}.jianpu::-webkit-scrollbar-thumb{background:#3a4769;border-radius:3px}
 .jp-bar{display:flex;flex-direction:column;border-left:1px solid var(--line);padding:0 10px;flex:none}
 .jp-bar:last-child{border-right:3px double var(--line)}
 .jp-num{font-size:11px;color:var(--muted);margin-bottom:2px}
