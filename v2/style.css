@@ -138,10 +138,10 @@ body.mobile .page{padding-bottom:80px}
 .nbig{font-size:46px;font-weight:800;color:var(--accent);line-height:1.1;font-family:ui-monospace,Menlo,monospace}
 .ncard.next .nbig{color:var(--text);opacity:.6}
 .nsub{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
-.pi-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:10px 0}
+.pi-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;margin:10px 0}
 .tile{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .tile small{color:var(--muted);font-size:12px}
-.tile b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile b{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dots{display:flex;gap:6px}
 .tile .dots{margin-top:3px}
 .dots i{width:10px;height:10px;border-radius:50%;background:#33405f;display:block}
