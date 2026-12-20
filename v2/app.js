@@ -3,6 +3,7 @@
   const CFG = window.APP_CONFIG;
   const VERSION = 'v0.2 測試版';
   const CHANGELOG = [
+    'v0.2.2 測試版（2026-12-20）照手繪稿比例：影片和資訊欄各半、資訊字放大、加歌曲介紹、電腦版簡譜整頁換行。',
     'v0.2 測試版（2026-12-18）新版面：左上影片、右側即時資訊、底部簡譜跟著亮，可切換鋼琴落鍵；影片對拍（每小節按一下）；點簡譜上的音跳到那裡。',
     'v0.1（2026-12-18）第一版：內建快樂頌、小星星、瑪莉有隻小綿羊；即時合成鋼琴聲、落鍵畫面、即時數字面板；pCloud 影片清單與播放。'
   ];
@@ -214,8 +215,18 @@
       '<div>長度：' + state.nBars + ' 小節、' + s.totalBeats + ' 拍，原速約 ' + fmtTime(s.totalBeats * baseSpb()) + '</div>' +
       '<div>音數：右手 ' + r + '、左手 ' + (s.notes.length - r) + '</div>';
   }
+  // 歌曲介紹（內建曲都是公有領域，文字自行撰寫）
+  const INTRO = {
+    'ode-to-joy': '旋律出自貝多芬第九號交響曲的第四樂章，1824 年在維也納首演，歌詞取自席勒的詩〈歡樂頌〉。整段旋律幾乎都是相鄰的音一步一步往上或往下走，最低只到低音的 5，很適合初學。現在也是歐洲聯盟的代表歌曲。',
+    'twinkle': '旋律來自 18 世紀的法國民謠〈媽媽，我要告訴您〉（Ah! vous dirai-je, maman），莫札特用它寫了十二段變奏曲（K.265）。英文歌詞取自 1806 年 Jane Taylor 的詩〈The Star〉。開頭「1 1 5 5」從 Do 跳到 Sol，是練習五度音程的好例子。',
+    'mary-lamb': '歌詞來自 1830 年美國作家 Sarah Josepha Hale 的詩。據說 1877 年愛迪生試驗留聲機時，錄下的第一句話就是這首童謠的歌詞。旋律只用 Do、Re、Mi、Sol 四個音，最適合剛開始認簡譜。'
+  };
   function refreshWho() {
-    $('piWho').textContent = state.video ? '影片：' + state.video.name : '瀏覽器合成鋼琴｜示範演奏';
+    const s = state.song;
+    const vname = state.video ? state.video.name.replace(/\.[^.]+$/, '') : '';
+    $('piWho').textContent = (s && s.performer) || (state.video ? vname : '瀏覽器合成鋼琴');
+    $('piRole').textContent = (s && s.role) || (state.video ? '影片演出' : '右手旋律＋左手伴奏');
+    $('songIntro').textContent = (s && (s.intro || INTRO[s.id])) || '這首曲子還沒有介紹。';
   }
 
   // ---------- 簡譜 ----------
@@ -289,8 +300,17 @@
     }
     const it = state.items[idx];
     if (it && state.mode === 'jianpu' && (state.playing || jpForceScroll)) {
-      const left = it.el.offsetLeft - jpBox.clientWidth * 0.3;
-      try { jpBox.scrollTo({ left: Math.max(0, left), behavior: jpForceScroll ? 'auto' : 'smooth' }); } catch (e) { jpBox.scrollLeft = left; }
+      const beh = jpForceScroll ? 'auto' : 'smooth';
+      const wrapped = getComputedStyle(jpBox).flexWrap === 'wrap';
+      if (wrapped) { // 電腦版：整頁換行，往下捲讓目前這行在上方
+        const top = it.el.offsetTop - jpBox.clientHeight * 0.25;
+        if (Math.abs(jpBox.scrollTop - top) > 20 || jpForceScroll) {
+          try { jpBox.scrollTo({ top: Math.max(0, top), behavior: beh }); } catch (e) { jpBox.scrollTop = top; }
+        }
+      } else {
+        const left = it.el.offsetLeft - jpBox.clientWidth * 0.3;
+        try { jpBox.scrollTo({ left: Math.max(0, left), behavior: beh }); } catch (e) { jpBox.scrollLeft = left; }
+      }
     }
     jpForceScroll = false;
   }

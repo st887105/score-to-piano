@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>琴譜變演奏 v0.2 測試版</title>
 <meta name="description" content="影片加簡譜同步播放：左上影片、右邊即時資訊、底部簡譜跟著亮，也能切換成鋼琴落鍵畫面">
-<link rel="stylesheet" href="style.css?v=0.2.1">
+<link rel="stylesheet" href="style.css?v=0.2.2">
 </head>
 <body>
 <header class="topbar">
@@ -91,25 +91,26 @@
       <div class="sheet-body">
         <div class="pi-head">
           <div class="pi-title" id="piTitle">—</div>
-          <div class="pi-who" id="piWho">—</div>
+          <div class="pi-who"><span id="piWho">—</span><span class="sep">｜</span><span id="piRole">—</span></div>
         </div>
         <div class="now-cards">
-          <div class="ncard"><small>現在 <i class="tip-icon" data-tip="簡譜數字，下面是音名和頻率（每秒振動幾次）。">?</i></small>
+          <div class="ncard"><small>現在 <i class="tip-icon" data-tip="簡譜數字，下面是音名、唱名和頻率（每秒振動幾次）。">?</i></small>
             <div class="nbig" id="nowDigit">—</div><div class="nsub" id="nowName">—</div></div>
           <div class="ncard next"><small>下一個</small>
             <div class="nbig" id="nextDigit">—</div><div class="nsub" id="nextName">—</div></div>
         </div>
-        <div class="pi-rows">
-          <div class="pi-row"><span>調號 <i class="tip-icon" data-tip="1 = C 表示簡譜的 1（Do）彈 C。">?</i></span><b id="piKey">—</b></div>
-          <div class="pi-row"><span>拍號</span><span class="r"><b id="piMeter">—</b><span class="dots" id="piDots"></span></span></div>
-          <div class="pi-row"><span>速度 <i class="tip-icon" data-tip="BPM：每分鐘幾拍。原曲速度 × 速度倍率；對拍後是你影片的實際速度。">?</i></span><b id="nowBpm">—</b></div>
-          <div class="pi-row"><span>時間</span><b id="piTime">—</b></div>
-          <div class="pi-row"><span>小節</span><b id="piBar">—</b></div>
+        <div class="pi-tiles">
+          <div class="tile"><small>調號 <i class="tip-icon" data-tip="1 = C 表示簡譜的 1（Do）彈 C。">?</i></small><b id="piKey">—</b></div>
+          <div class="tile"><small>拍號</small><b id="piMeter">—</b><span class="dots" id="piDots"></span></div>
+          <div class="tile"><small>速度 <i class="tip-icon" data-tip="BPM：每分鐘幾拍。原曲速度 × 速度倍率；對拍後是你影片的實際速度。">?</i></small><b id="nowBpm">—</b></div>
+          <div class="tile"><small>時間</small><b id="piTime">—</b></div>
+          <div class="tile"><small>小節</small><b id="piBar">—</b></div>
         </div>
-        <details class="acc">
-          <summary>這首曲子</summary>
+        <div class="intro">
+          <div class="intro-h">歌曲介紹</div>
+          <p id="songIntro">—</p>
           <div id="songInfo"></div>
-        </details>
+        </div>
         <details class="acc">
           <summary>簡譜怎麼看</summary>
           <p>數字 1 到 7 是 Do 到 Si，0 是休止。數字上面加點是高八度，下面加點是低八度。</p>
@@ -167,9 +168,9 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-<script src="../config.js?v=0.2.1"></script>
-<script src="../songs.js?v=0.2.1"></script>
-<script src="../pcloud.js?v=0.2.1"></script>
-<script src="app.js?v=0.2.1"></script>
+<script src="../config.js?v=0.2.2"></script>
+<script src="../songs.js?v=0.2.2"></script>
+<script src="../pcloud.js?v=0.2.2"></script>
+<script src="app.js?v=0.2.2"></script>
 </body>
 </html>
