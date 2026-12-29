@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>琴譜變演奏 v0.2 測試版</title>
 <meta name="description" content="影片加簡譜同步播放：左上影片、右邊即時資訊、底部簡譜跟著亮，也能切換成鋼琴落鍵畫面">
-<link rel="stylesheet" href="style.css?v=0.2.3">
+<link rel="stylesheet" href="style.css?v=0.3.0">
 </head>
 <body>
 <header class="topbar">
@@ -69,6 +69,8 @@
       <div class="tabs" role="tablist">
         <button class="tab on" data-mode="jianpu" role="tab">簡譜</button>
         <button class="tab" data-mode="roll" role="tab">鋼琴落鍵</button>
+        <button class="tab tool" id="btnLoopPick" data-tip="選幾小節反覆練：在簡譜上按住拖曳（手機按住半秒再拖），或按這裡再點起點和終點小節">🔁 循環練習</button>
+        <span class="loop-chip" id="loopChip" hidden>🔁 <b id="loopText"></b><button id="btnLoopOff" aria-label="取消循環" data-tip="取消循環（鍵盤 Esc 也可以）">✕</button></span>
         <span class="sync-tag" id="syncTag"></span>
       </div>
       <div class="jianpu" id="jianpu" aria-label="簡譜"></div>
@@ -82,6 +84,13 @@
           <input type="range" id="speed" min="0.5" max="1.5" step="0.05" value="1" aria-label="速度">
           <b id="speedVal">1.00×</b>
         </label>
+        <div class="offset" id="offsetBox" hidden>
+          <button data-off="-0.5" aria-label="影片早 0.5 秒">−0.5</button>
+          <button data-off="-0.1" aria-label="影片早 0.1 秒">−0.1</button>
+          <button class="offset-val" id="offsetVal" data-tip="影片裡的歌比譜晚開始就按 +，早開始就按 −。點中間的字歸零。會記在這台裝置。">影片對齊</button>
+          <button data-off="0.1" aria-label="影片晚 0.1 秒">+0.1</button>
+          <button data-off="0.5" aria-label="影片晚 0.5 秒">+0.5</button>
+        </div>
       </div>
     </div>
 
@@ -140,16 +149,16 @@
   </section>
 
   <section class="page" id="viewAbout" hidden>
-    <h2>說明（v0.2 測試版）</h2>
+    <h2>說明（測試版）</h2>
     <ul>
       <li><b>沒選影片：</b>按 ▶ 由瀏覽器合成鋼琴聲，簡譜和落鍵跟著走。</li>
       <li><b>選了影片：</b>按 ▶ 播影片的聲音，簡譜跟著影片的時間亮。</li>
       <li><b>對拍：</b>影片唱快唱慢會對不準，按「⋮ → 對拍」，影片從頭播，每到一小節開始按一下（空白鍵也行），記好之後簡譜就跟著你的演唱。對拍存在這台裝置的瀏覽器裡。</li>
       <li><b>點簡譜上的音</b>可以跳到那裡。</li>
+      <li><b>循環練習：</b>在簡譜上按住拖曳選幾小節（手機要按住半秒再拖），或按「🔁 循環練習」再點起點和終點小節。按 ▶ 會一直重播那幾小節，按 ✕ 或 Esc 取消。合成鋼琴和影片都能用。</li>
+      <li><b>影片早晚微調：</b>選了影片後，控制列會出現「−0.5 −0.1 影片對齊 +0.1 +0.5」。影片裡的歌比譜晚開始就按 +，早開始就按 −，點中間的字歸零。可以和對拍一起用，也記在這台裝置。</li>
       <li>iPhone 沒聲音：先關掉側邊靜音鍵，再按「⋮ → 聲音測試」。</li>
     </ul>
-    <h3>版本紀錄</h3>
-    <ul id="changelog"></ul>
     <button class="btn ghost" data-view="play">← 回到主畫面</button>
   </section>
 </main>
@@ -168,9 +177,9 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-<script src="../config.js?v=0.2.3"></script>
-<script src="../songs.js?v=0.2.3"></script>
-<script src="../pcloud.js?v=0.2.3"></script>
-<script src="app.js?v=0.2.3"></script>
+<script src="../config.js?v=0.3.0"></script>
+<script src="../songs.js?v=0.3.0"></script>
+<script src="../pcloud.js?v=0.3.0"></script>
+<script src="app.js?v=0.3.0"></script>
 </body>
 </html>

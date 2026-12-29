@@ -1,12 +1,8 @@
 (function () {
   'use strict';
   const CFG = window.APP_CONFIG;
-  const VERSION = 'v0.2 測試版';
-  const CHANGELOG = [
-    'v0.2.2 測試版（2026-12-20）照手繪稿比例：影片和資訊欄各半、資訊字放大、加歌曲介紹、電腦版簡譜整頁換行。',
-    'v0.2 測試版（2026-12-18）新版面：左上影片、右側即時資訊、底部簡譜跟著亮，可切換鋼琴落鍵；影片對拍（每小節按一下）；點簡譜上的音跳到那裡。',
-    'v0.1（2026-12-18）第一版：內建快樂頌、小星星、瑪莉有隻小綿羊；即時合成鋼琴聲、落鍵畫面、即時數字面板；pCloud 影片清單與播放。'
-  ];
+  const VERSION = 'v0.3 測試版';
+  // 版本紀錄改放在 repo 的 CHANGELOG.md，不放頁面上
   const $ = (id) => document.getElementById(id);
   const isMobile = () => !window.matchMedia('(min-width: 900px)').matches;
   const EPS = 1e-6;
@@ -17,7 +13,10 @@
     labelMode: 1, // 0=C D E, 1=Do Re Mi, 2=簡譜數字, 3=關
     leftOn: true, startCtxTime: 0, startBeat: 0, scheduledTo: 0, voices: [],
     mode: 'jianpu', bpb: 4, tonic: 0, items: [], nBars: 0,
-    video: null, sync: null, tapping: false, taps: []
+    video: null, sync: null, tapping: false, taps: [],
+    offset: 0,          // 影片早晚微調（秒）：正數＝影片裡的音樂比譜晚開始
+    loop: null,         // 循環練習 { a, b（小節）, s, e（拍）, count }
+    pick: 0, pickBar: -1, barEls: []
   };
   const LABEL_NAMES = ['C D E', 'Do Re Mi', '簡譜數字', '關'];
   const LETTER = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -120,21 +119,24 @@
     const per = (k[i + 1] - k[i]) / state.bpb;
     return k[i] + (b - i * state.bpb) * per;
   }
+  const vidT = () => (vid.currentTime || 0) - state.offset; // 扣掉早晚微調後的影片時間
+  const beatToVid = (b) => Math.max(0, beatToTime(b) + state.offset);
   function currentBeat() {
-    if (state.video) return timeToBeat(vid.currentTime || 0);
+    if (state.video) return timeToBeat(vidT());
     if (!state.playing) return state.posBeat;
     return state.startBeat + (ctx.currentTime - state.startCtxTime) / spb();
   }
   function curBpm() {
     if (state.video && state.sync && state.sync.length >= 2) {
-      const k = state.sync, i = segIndex(vid.currentTime || 0);
+      const k = state.sync, i = segIndex(vidT());
       return 60 / ((k[i + 1] - k[i]) / state.bpb) * state.speed;
     }
     return state.song.bpm * state.speed;
   }
   function scheduler() {
     if (!state.playing || state.video) return;
-    const horizon = currentBeat() + 0.2 / spb();
+    let horizon = currentBeat() + 0.2 / spb();
+    if (state.loop) horizon = Math.min(horizon, state.loop.e - EPS); // 循環時不要排到範圍外的音
     state.song.notes.forEach(function (n) {
       if (n.s >= state.scheduledTo && n.s < horizon) {
         if (n.h === 'L' && !state.leftOn) return;
@@ -143,6 +145,7 @@
       }
     });
     state.scheduledTo = Math.max(state.scheduledTo, horizon);
+    if (state.loop && currentBeat() >= state.loop.e - EPS) { loopBack(); return; }
     if (currentBeat() >= state.song.totalBeats + 0.5) {
       pause(); state.posBeat = 0; toast('演奏結束，再按 ▶ 可以重來');
     }
@@ -150,7 +153,12 @@
   setInterval(scheduler, 25);
 
   function setPlayBtn(on) { $('btnPlay').textContent = on ? '❚❚' : '▶'; }
+  function inLoop(pos) { return !state.loop || (pos >= state.loop.s - 0.01 && pos < state.loop.e - EPS); }
   function play() {
+    if (state.loop && !inLoop(currentBeat())) {
+      if (state.video) vid.currentTime = beatToVid(state.loop.s); else state.posBeat = state.loop.s;
+      jpForceScroll = true;
+    }
     if (state.video) { vid.play().catch(function (e) { toast('影片無法播放：' + e.message, 4000); }); return; }
     ensureAudio();
     if (state.posBeat >= state.song.totalBeats) state.posBeat = 0;
@@ -169,7 +177,7 @@
   }
   function seekTo(beat) {
     beat = Math.max(0, Math.min(beat, state.song.totalBeats));
-    if (state.video) { vid.currentTime = Math.max(0, beatToTime(beat)); jpForceScroll = true; return; }
+    if (state.video) { vid.currentTime = beatToVid(beat); jpForceScroll = true; return; }
     const was = state.playing;
     if (was) pause();
     state.posBeat = beat; jpForceScroll = true;
@@ -198,6 +206,7 @@
     $('piTitle').textContent = song.title;
     $('piKey').textContent = '1 = ' + LETTER[state.tonic];
     $('piMeter').textContent = song.meter;
+    state.loop = null; state.pick = 0; updateLoopUI();
     buildJianpu();
     computeRange();
     loadSync();
@@ -248,12 +257,12 @@
     if (cur < s.totalBeats - EPS) items.push({ s: cur, d: s.totalBeats - cur, m: null });
 
     jpBox.innerHTML = '';
-    const bars = [];
+    const bars = [], barEls = [];
     for (let b = 0; b < state.nBars; b++) {
       const bar = document.createElement('div'); bar.className = 'jp-bar';
       const num = document.createElement('div'); num.className = 'jp-num'; num.textContent = b + 1;
       const notes = document.createElement('div'); notes.className = 'jp-notes';
-      bar.appendChild(num); bar.appendChild(notes); jpBox.appendChild(bar); bars.push(notes);
+      bar.appendChild(num); bar.appendChild(notes); jpBox.appendChild(bar); bars.push(notes); barEls.push(bar);
     }
     items.forEach(function (it, idx) {
       const b = Math.min(Math.floor((it.s + EPS) / bpb), state.nBars - 1);
@@ -275,13 +284,12 @@
       if (dot) { const t = document.createElement('span'); t.className = 'dot'; t.textContent = '.'; dEl.appendChild(t); }
       const lEl = document.createElement('span'); lEl.className = 'jp-l';
       el.appendChild(dEl); el.appendChild(lEl);
-      el.addEventListener('click', function () { seekTo(it.s); });
       bars[b].appendChild(el);
       for (let k = 0; k < dashes; k++) { const ds = document.createElement('span'); ds.className = 'jp-dash'; ds.textContent = '–'; bars[b].appendChild(ds); }
-      it.el = el; it.lEl = lEl;
+      it.el = el; it.lEl = lEl; it.bar = b;
     });
-    state.items = items;
-    refreshJpLabels();
+    state.items = items; state.barEls = barEls;
+    refreshJpLabels(); markLoop();
     lastIdx = -2; jpForceScroll = true;
   }
   function refreshJpLabels() {
@@ -435,12 +443,154 @@
   function frame() {
     requestAnimationFrame(frame);
     if (!state.song) return;
-    const pos = currentBeat();
+    let pos = currentBeat();
+    if (state.video && state.playing && state.loop && pos >= state.loop.e - 0.02) { loopBack(); pos = state.loop.s; }
     if (state.mode === 'roll' && W) drawRoll(pos);
     const idx = findIdx(pos);
     updateJianpu(idx);
     updatePanel(pos, idx);
   }
+
+
+  // ---------- 循環練習 ----------
+  function loopBack() {
+    const L = state.loop; L.count++;
+    if (state.video) { vid.currentTime = beatToVid(L.s); }
+    else {
+      stopAllVoices();
+      state.startBeat = L.s; state.startCtxTime = ctx.currentTime + 0.05; state.scheduledTo = L.s - 0.0001;
+    }
+    jpForceScroll = true; lastIdx = -2;
+    $('loopText').textContent = loopLabel();
+  }
+  function loopLabel() {
+    const L = state.loop; if (!L) return '';
+    return (L.a === L.b ? '第 ' + (L.a + 1) + ' 小節' : '第 ' + (L.a + 1) + '–' + (L.b + 1) + ' 小節') + (L.count ? '・第 ' + (L.count + 1) + ' 遍' : '');
+  }
+  function setLoop(barA, barB) {
+    const a = Math.min(barA, barB), b = Math.max(barA, barB);
+    state.loop = { a: a, b: b, s: a * state.bpb, e: Math.min((b + 1) * state.bpb, state.song.totalBeats), count: 0 };
+    state.pick = 0; markLoop(); updateLoopUI();
+    if (!inLoop(currentBeat())) seekTo(state.loop.s);
+    toast('循環 ' + loopLabel() + '，按 ▶ 反覆練；按 ✕ 取消', 3500);
+  }
+  function clearLoop(quiet) {
+    if (!state.loop && !state.pick) return;
+    state.loop = null; state.pick = 0; markLoop(); updateLoopUI();
+    if (!quiet) toast('已取消循環');
+  }
+  function markLoop(pa, pb) {
+    const L = state.loop;
+    const lo = pa !== undefined ? Math.min(pa, pb) : -1, hi = pa !== undefined ? Math.max(pa, pb) : -1;
+    state.barEls.forEach(function (el, i) {
+      el.classList.toggle('loop-bar', !!L && i >= L.a && i <= L.b);
+      el.classList.toggle('loop-pre', i >= lo && i <= hi);
+      el.classList.toggle('pick-start', state.pick === 2 && i === state.pickBar);
+    });
+  }
+  function updateLoopUI() {
+    $('loopChip').hidden = !state.loop; $('loopText').textContent = loopLabel();
+    $('btnLoopPick').classList.toggle('on', state.pick > 0);
+    $('btnLoopPick').textContent = state.pick === 1 ? '點起點小節' : state.pick === 2 ? '點終點小節' : '🔁 循環練習';
+  }
+  $('btnLoopPick').onclick = function () {
+    if (state.pick) { state.pick = 0; markLoop(); updateLoopUI(); return; }
+    if (state.mode !== 'jianpu') setMode('jianpu');
+    state.pick = 1; markLoop(); updateLoopUI();
+    toast('點要開始的小節，再點要結束的小節（也可以在簡譜上按住拖曳）', 4000);
+  };
+  $('btnLoopOff').onclick = function () { clearLoop(); };
+  // 點一下：跳到那個音（或選循環的起點/終點）；按住拖曳：選循環範圍
+  function tapNote(idx) {
+    const it = state.items[idx]; if (!it) return;
+    if (state.pick === 1) { state.pick = 2; state.pickBar = it.bar; markLoop(); updateLoopUI(); return; }
+    if (state.pick === 2) { setLoop(state.pickBar, it.bar); return; }
+    seekTo(it.s);
+  }
+  function noteAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const n = el && el.closest && el.closest('.jp-n');
+    return n && jpBox.contains(n) ? parseInt(n.dataset.idx, 10) : -1;
+  }
+  function edgeScroll(x, y) {
+    const r = jpBox.getBoundingClientRect(), m = 36;
+    if (x < r.left + m) jpBox.scrollLeft -= 10; else if (x > r.right - m) jpBox.scrollLeft += 10;
+    if (y < r.top + m) jpBox.scrollTop -= 10; else if (y > r.bottom - m) jpBox.scrollTop += 10;
+  }
+  let drag = null;
+  function dragMove(x, y) {
+    const idx = noteAt(x, y);
+    if (idx >= 0) drag.cur = idx;
+    markLoop(state.items[drag.start].bar, state.items[drag.cur].bar);
+    edgeScroll(x, y);
+  }
+  function dragEnd() {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    if (drag.active) { markLoop(); setLoop(state.items[drag.start].bar, state.items[drag.cur].bar); }
+    else if (!drag.moved) tapNote(drag.start);
+    drag = null;
+  }
+  // 滑鼠：按住拖到別的音就開始選
+  jpBox.addEventListener('pointerdown', function (e) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const idx = noteAt(e.clientX, e.clientY); if (idx < 0) return;
+    drag = { start: idx, cur: idx, active: false, moved: false, mouse: true };
+    e.preventDefault();
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!drag || !drag.mouse) return;
+    if (!drag.active) { const idx = noteAt(e.clientX, e.clientY); if (idx >= 0 && idx !== drag.start) drag.active = true; else return; }
+    dragMove(e.clientX, e.clientY);
+  });
+  window.addEventListener('pointerup', function (e) { if (drag && drag.mouse) dragEnd(); });
+  // 手機：點一下跳過去；按住約半秒再拖曳才選範圍，一般滑動照常捲動
+  jpBox.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1) { if (drag) { clearTimeout(drag.timer); drag = null; markLoop(); } return; }
+    const t = e.touches[0]; const idx = noteAt(t.clientX, t.clientY); if (idx < 0) return;
+    drag = { start: idx, cur: idx, active: false, moved: false, x0: t.clientX, y0: t.clientY };
+    drag.timer = setTimeout(function () {
+      if (!drag || drag.moved) return;
+      drag.active = true; markLoop(state.items[idx].bar, state.items[idx].bar);
+      try { navigator.vibrate && navigator.vibrate(15); } catch (err) { /* ignore */ }
+      toast('拖曳選要循環的小節，放開就開始', 2500);
+    }, 450);
+  }, { passive: true });
+  jpBox.addEventListener('touchmove', function (e) {
+    if (!drag) return;
+    const t = e.touches[0];
+    if (!drag.active) {
+      if (Math.abs(t.clientX - drag.x0) > 10 || Math.abs(t.clientY - drag.y0) > 10) { drag.moved = true; clearTimeout(drag.timer); }
+      return;
+    }
+    e.preventDefault(); // 選範圍時不要捲動
+    dragMove(t.clientX, t.clientY);
+  }, { passive: false });
+  jpBox.addEventListener('touchend', function (e) { if (drag) { if (drag.active || !drag.moved) e.preventDefault(); dragEnd(); } });
+  jpBox.addEventListener('touchcancel', function () { if (drag) { clearTimeout(drag.timer); drag = null; markLoop(); } });
+  jpBox.addEventListener('contextmenu', function (e) { if (drag) e.preventDefault(); });
+
+  // ---------- 影片早晚微調 ----------
+  function offsetLabel(o) {
+    if (Math.abs(o) < 0.05) return '影片對齊';
+    return (o > 0 ? '影片晚 ' : '影片早 ') + Math.abs(o).toFixed(1) + ' 秒';
+  }
+  function updateOffsetUI() {
+    $('offsetBox').hidden = !state.video;
+    $('offsetVal').textContent = offsetLabel(state.offset);
+  }
+  function setOffset(o) {
+    o = Math.round(Math.max(-30, Math.min(30, o)) * 10) / 10;
+    const was = currentBeat();
+    state.offset = o; updateOffsetUI(); lastPanel = ''; lastIdx = -2; jpForceScroll = true;
+    const k = offsetKey();
+    if (k) { try { if (o) localStorage.setItem(k, String(o)); else localStorage.removeItem(k); } catch (e) { /* ignore */ } }
+    return was;
+  }
+  document.querySelectorAll('#offsetBox [data-off]').forEach(function (b) {
+    b.addEventListener('click', function () { setOffset(state.offset + parseFloat(b.dataset.off)); });
+  });
+  $('offsetVal').onclick = function () { setOffset(0); toast('早晚微調歸零'); };
 
   // ---------- 簡譜／落鍵切換 ----------
   function setMode(m) {
@@ -501,7 +651,7 @@
   function closeVideo() {
     cancelTap();
     vid.pause(); vid.removeAttribute('src'); try { vid.load(); } catch (e) { /* ignore */ }
-    vid.hidden = true; state.video = null; state.sync = null;
+    vid.hidden = true; state.video = null; state.sync = null; state.offset = 0; updateOffsetUI();
     state.playing = false; state.posBeat = 0; setPlayBtn(false);
     $('videoEmpty').hidden = false; $('btnCloseVideo').hidden = true;
     updateSyncTag(); refreshWho(); markVideoList();
@@ -523,6 +673,7 @@
 
   // ---------- 對拍 ----------
   const syncKey = () => (state.video && state.song) ? 'p2.sync:' + state.song.id + ':' + state.video.name : null;
+  const offsetKey = () => (state.video && state.song) ? 'p2.offset:' + state.song.id + ':' + state.video.name : null;
   function loadSync() {
     state.sync = null;
     const k = syncKey();
@@ -532,6 +683,10 @@
         if (Array.isArray(a) && a.length >= 2) state.sync = a;
       } catch (e) { /* ignore */ }
     }
+    state.offset = 0;
+    const ok = offsetKey();
+    if (ok) { try { const o = parseFloat(localStorage.getItem(ok)); if (isFinite(o)) state.offset = o; } catch (e) { /* ignore */ } }
+    updateOffsetUI();
     updateSyncTag();
   }
   function updateSyncTag() {
@@ -548,6 +703,7 @@
   function startTap() {
     $('kebabMenu').hidden = true;
     if (!state.video) { toast('先從 ☰ → 選演奏影片，挑一支 pCloud 影片', 3500); return; }
+    clearLoop(true); // 對拍要從頭播，先取消循環
     state.tapping = true; state.taps = [];
     $('tapBar').hidden = false; tapText();
     vid.currentTime = 0; vid.play().catch(function () {});
@@ -555,7 +711,7 @@
   }
   function tap() {
     if (!state.tapping) return;
-    const t = +(vid.currentTime || 0).toFixed(3);
+    const t = +vidT().toFixed(3);
     const last = state.taps[state.taps.length - 1];
     if (last !== undefined && t - last < 0.15) return; // 防連點
     state.taps.push(t); tapText();
@@ -674,6 +830,7 @@
   $('seek').addEventListener('input', function () { seekTo(parseFloat(this.value)); });
   $('speed').addEventListener('input', function () { setSpeed(parseFloat(this.value)); });
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { clearLoop(); return; }
     if (e.code !== 'Space' || $('viewPlay').hidden) return;
     if (state.tapping) { e.preventDefault(); tap(); return; }
     if (e.target.tagName === 'INPUT') return;
@@ -685,7 +842,6 @@
   // ---------- 初始化 ----------
   function init() {
     $('verTag').textContent = VERSION;
-    $('changelog').innerHTML = CHANGELOG.map(function (c) { return '<li>' + c + '</li>'; }).join('');
     $('optLabelVal').textContent = LABEL_NAMES[state.labelMode];
     const sl = $('songList');
     SongLib.songs.forEach(function (s) {
@@ -709,5 +865,5 @@
   init();
 
   // 給自動測試用
-  window.__p2 = { state: state, timeToBeat: timeToBeat, beatToTime: beatToTime, findIdx: findIdx, selectVideo: selectVideo, tap: tap, finishTap: finishTap, startTap: startTap };
+  window.__p2 = { state: state, setLoop: setLoop, clearLoop: clearLoop, setOffset: setOffset, tapNote: tapNote, currentBeat: currentBeat, timeToBeat: timeToBeat, beatToTime: beatToTime, findIdx: findIdx, selectVideo: selectVideo, tap: tap, finishTap: finishTap, startTap: startTap };
 })();
