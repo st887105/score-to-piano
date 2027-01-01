@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   const CFG = window.APP_CONFIG;
-  const VERSION = 'v0.3 測試版';
+  const VERSION = 'v0.4 測試版';
   // 版本紀錄改放在 repo 的 CHANGELOG.md，不放頁面上
   const $ = (id) => document.getElementById(id);
   const isMobile = () => !window.matchMedia('(min-width: 900px)').matches;
@@ -12,7 +12,8 @@
     song: null, playing: false, posBeat: 0, speed: 1,
     labelMode: 1, // 0=C D E, 1=Do Re Mi, 2=簡譜數字, 3=關
     leftOn: true, startCtxTime: 0, startBeat: 0, scheduledTo: 0, voices: [],
-    mode: 'jianpu', bpb: 4, tonic: 0, items: [], nBars: 0,
+    mode: 'jianpu', items: [], nBars: 0,
+    bars: [], keys: [], curKey: null, // 每小節 {s,len,beats,beatLen,meter,num}；調號 {s,tonic,base,label}
     video: null, sync: null, tapping: false, taps: [],
     offset: 0,          // 影片早晚微調（秒）：正數＝影片裡的音樂比譜晚開始
     loop: null,         // 循環練習 { a, b（小節）, s, e（拍）, count }
@@ -24,7 +25,9 @@
   const DEG = ['1', '#1', '2', '#2', '3', '4', '#4', '5', '#5', '6', '#6', '7'];
   const isBlack = (m) => [1, 3, 6, 8, 10].indexOf(m % 12) >= 0;
   const freq = (m) => 440 * Math.pow(2, (m - 69) / 12);
-  const fullName = (m) => LETTER[m % 12] + (Math.floor(m / 12) - 1);
+  const FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  // 降號調用降記號的音名（例如 Bb4），其餘用升記號
+  const fullName = (m, k) => ((k || state.curKey || {}).fifths < 0 ? FLAT : LETTER)[m % 12] + (Math.floor(m / 12) - 1);
   const fmtTime = (s) => { s = Math.max(0, s || 0); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
 
   function tonicOf(key) {
@@ -32,20 +35,56 @@
     const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]];
     return (base + (m[2] === '#' ? 1 : m[2] === 'b' ? 11 : 0)) % 12;
   }
-  // 簡譜：以調號的 1 為準，中央那個八度不加點
-  function jp(m) {
-    const rel = m - (60 + state.tonic);
+  // 簡譜：以調號的 1 為準；不加點的那個八度選旋律最常出現的八度
+  function keyAt(b) {
+    const K = state.keys; let k = K[0];
+    for (let i = 1; i < K.length; i++) { if (K[i].s <= b + EPS) k = K[i]; else break; }
+    return k;
+  }
+  function barAt(b) {
+    const B = state.bars; let lo = 0, hi = B.length - 1;
+    if (!B.length) return -1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (B[mid].s <= b + EPS) lo = mid; else hi = mid - 1; }
+    return lo;
+  }
+  function jp(m, k) {
+    k = k || state.curKey;
+    const rel = m - k.base;
     return { deg: DEG[((rel % 12) + 12) % 12], oct: Math.floor(rel / 12) };
   }
-  const solfege = (m) => SOLFEGE[(((m - state.tonic) % 12) + 12) % 12];
-  function label(m) {
+  const solfege = (m, k) => SOLFEGE[(((m - (k || state.curKey).tonic) % 12) + 12) % 12];
+  function label(m, k) {
     if (state.labelMode === 0) return LETTER[m % 12];
-    if (state.labelMode === 1) return solfege(m);
-    if (state.labelMode === 2) return jp(m).deg;
+    if (state.labelMode === 1) return solfege(m, k);
+    if (state.labelMode === 2) return jp(m, k).deg;
     return '';
   }
-  function digitText(m) { // 大字用：加上下點
-    const j = jp(m);
+  function makeBars(song) { // 內建曲：每小節一樣長
+    const mt = /^(\d+)\/(\d+)/.exec(song.meter || '4/4') || [0, 4, 4];
+    const beats = +mt[1], bt = +mt[2], len = beats * 4 / bt, n = Math.ceil(song.totalBeats / len - EPS), out = [];
+    for (let i = 0; i < n; i++) out.push({ s: i * len, len: len, beats: beats, beatLen: 4 / bt, meter: beats + '/' + bt, num: String(i + 1) });
+    return out;
+  }
+  function makeKeys(song) {
+    const K = (song.keys && song.keys.length ? song.keys : [{ s: 0, tonic: tonicOf(song.key), name: song.key }])
+      .map(function (k) { return { s: k.s, tonic: k.tonic, fifths: k.fifths, name: k.name || song.key, label: k.label || '1 = ' + LETTER[k.tonic] }; });
+    const mel = song.notes.filter(function (n) { return n.h === 'R'; });
+    let best = 60 + K[0].tonic, bestC = -1;
+    for (let o = 3; o <= 6; o++) {
+      const b = 12 * o + K[0].tonic; let c = 0;
+      mel.forEach(function (n) { if (n.s < (K[1] ? K[1].s : Infinity) && n.m >= b && n.m < b + 12) c++; });
+      if (c > bestC || (c === bestC && Math.abs(b - 64) < Math.abs(best - 64))) { best = b; bestC = c; }
+    }
+    K[0].base = best;
+    for (let i = 1; i < K.length; i++) {
+      let b = K[i].tonic + 12 * Math.round((K[i - 1].base - K[i].tonic) / 12);
+      if (b - K[i - 1].base > 6) b -= 12; else if (K[i - 1].base - b > 6) b += 12;
+      K[i].base = b;
+    }
+    return K;
+  }
+  function digitText(m, k) { // 大字用：加上下點
+    const j = jp(m, k);
     return j.deg + (j.oct > 0 ? '\u0307'.repeat(j.oct) : j.oct < 0 ? '\u0323'.repeat(-j.oct) : '');
   }
 
@@ -103,21 +142,21 @@
   // 對拍資料 sync[i] = 第 i+1 小節開始的影片秒數；用相鄰兩小節換算
   function segIndex(t) {
     const k = state.sync; let i = 0;
-    while (i < k.length - 2 && t >= k[i + 1]) i++;
+    while (i < Math.min(k.length, state.bars.length) - 2 && t >= k[i + 1]) i++;
     return i;
   }
   function timeToBeat(t) {
     const k = state.sync;
     if (!k || k.length < 2) return t / baseSpb();
-    const i = segIndex(t), per = (k[i + 1] - k[i]) / state.bpb;
-    return i * state.bpb + (t - k[i]) / per;
+    const B = state.bars, i = segIndex(t), per = (k[i + 1] - k[i]) / B[i].len;
+    return B[i].s + (t - k[i]) / per;
   }
   function beatToTime(b) {
     const k = state.sync;
     if (!k || k.length < 2) return b * baseSpb();
-    const i = Math.max(0, Math.min(Math.floor(b / state.bpb), k.length - 2));
-    const per = (k[i + 1] - k[i]) / state.bpb;
-    return k[i] + (b - i * state.bpb) * per;
+    const B = state.bars, i = Math.max(0, Math.min(barAt(b), k.length - 2));
+    const per = (k[i + 1] - k[i]) / B[i].len;
+    return k[i] + (b - B[i].s) * per;
   }
   const vidT = () => (vid.currentTime || 0) - state.offset; // 扣掉早晚微調後的影片時間
   const beatToVid = (b) => Math.max(0, beatToTime(b) + state.offset);
@@ -129,7 +168,7 @@
   function curBpm() {
     if (state.video && state.sync && state.sync.length >= 2) {
       const k = state.sync, i = segIndex(vidT());
-      return 60 / ((k[i + 1] - k[i]) / state.bpb) * state.speed;
+      return 60 / ((k[i + 1] - k[i]) / state.bars[i].len) * state.speed;
     }
     return state.song.bpm * state.speed;
   }
@@ -196,16 +235,17 @@
   function loadSong(song) {
     pause();
     state.song = song; state.posBeat = 0;
-    state.bpb = parseInt(song.meter, 10) || 4;
-    state.tonic = tonicOf(song.key);
-    state.nBars = Math.ceil(song.totalBeats / state.bpb - EPS);
+    state.bars = song.bars && song.bars.length ? song.bars : makeBars(song);
+    state.keys = makeKeys(song); state.curKey = state.keys[0];
+    state.nBars = state.bars.length;
     $('songTitle').textContent = song.title;
     $('songSub').textContent = song.composer + '・' + song.key + '・' + song.meter;
     $('seek').max = song.totalBeats;
     document.querySelectorAll('#songList .drawer-item').forEach(function (b) { b.classList.toggle('active', b.dataset.id === song.id); });
+    $('songSub').textContent = song.composer + '・' + song.key + '・' + song.meter;
     $('piTitle').textContent = song.title;
-    $('piKey').textContent = '1 = ' + LETTER[state.tonic];
-    $('piMeter').textContent = song.meter;
+    $('piKey').textContent = state.curKey.label;
+    $('piMeter').textContent = state.bars[0].meter;
     state.loop = null; state.pick = 0; updateLoopUI();
     buildJianpu();
     computeRange();
@@ -215,11 +255,14 @@
     lastPanel = ''; lastIdx = -2; lastDots = '';
     try { localStorage.setItem('piano.song', song.id); } catch (e) { /* ignore */ }
   }
+  const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
   function updateSongInfo() {
     const s = state.song; if (!s) return;
     const r = s.notes.filter(function (n) { return n.h === 'R'; }).length;
     $('songInfo').innerHTML =
-      '<div>作曲：' + s.composer + '</div><div>調性：' + s.key + '　拍號：' + s.meter + '</div>' +
+      '<div>作曲：' + esc(s.composer) + (s.lyricist ? '　作詞：' + esc(s.lyricist) : '') + '</div>' +
+      '<div>調性：' + state.keys.map(function (k) { return esc(k.name); }).join(' → ') + '　拍號：' +
+        state.bars.map(function (b) { return b.meter; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).join('、') + '</div>' +
       '<div>原速：' + s.bpm + ' BPM（一拍 ' + (60 / s.bpm).toFixed(2) + ' 秒）</div>' +
       '<div>長度：' + state.nBars + ' 小節、' + s.totalBeats + ' 拍，原速約 ' + fmtTime(s.totalBeats * baseSpb()) + '</div>' +
       '<div>音數：右手 ' + r + '、左手 ' + (s.notes.length - r) + '</div>';
@@ -236,13 +279,20 @@
     $('piWho').textContent = (s && s.performer) || (state.video ? vname : '瀏覽器合成鋼琴');
     $('piRole').textContent = (s && s.role) || (state.video ? '影片演出' : '右手旋律＋左手伴奏');
     $('songIntro').textContent = (s && (s.intro || INTRO[s.id])) || '這首曲子還沒有介紹。';
+    const wl = $('importWarn');
+    if (s && s.imported) {
+      const ws = (s.warnings || []).slice();
+      ws.push('力度、踏板、表情記號和裝飾奏法不影響播放，每個音都用同樣大小的鋼琴聲。');
+      wl.innerHTML = '<div class="warn-h">這份檔案網站沒有完全照做的地方</div><ul>' + ws.map(function (w) { return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>';
+      wl.hidden = false;
+    } else { wl.hidden = true; wl.innerHTML = ''; }
   }
 
   // ---------- 簡譜 ----------
   const jpBox = $('jianpu');
   let lastIdx = -2, jpForceScroll = true;
   function buildJianpu() {
-    const s = state.song, bpb = state.bpb;
+    const s = state.song, B = state.bars;
     // 右手旋律；同一拍有和弦時取最高音
     const mel = [];
     s.notes.filter(function (n) { return n.h === 'R'; }).forEach(function (n) {
@@ -250,22 +300,29 @@
       if (prev && Math.abs(prev.s - n.s) < EPS) { if (n.m > prev.m) mel[mel.length - 1] = n; } else mel.push(n);
     });
     const items = []; let cur = 0;
+    function rest(a, b) { // 休止符遇到小節線就切開
+      while (a < b - EPS) {
+        const bi = barAt(a), end = Math.min(b, B[bi + 1] ? B[bi + 1].s : b);
+        items.push({ s: a, d: end - a, m: null }); a = end;
+      }
+    }
     mel.forEach(function (n) {
-      if (n.s > cur + EPS) items.push({ s: cur, d: n.s - cur, m: null });
-      items.push({ s: n.s, d: n.d, m: n.m }); cur = n.s + n.d;
+      if (n.s > cur + EPS) rest(cur, n.s);
+      if (n.s < cur - EPS) return; // 同一行譜裡重疊的音不重複寫
+      items.push({ s: n.s, d: n.d, m: n.m, ly: n.ly || '' }); cur = n.s + n.d;
     });
-    if (cur < s.totalBeats - EPS) items.push({ s: cur, d: s.totalBeats - cur, m: null });
+    if (cur < s.totalBeats - EPS) rest(cur, s.totalBeats);
 
     jpBox.innerHTML = '';
     const bars = [], barEls = [];
     for (let b = 0; b < state.nBars; b++) {
       const bar = document.createElement('div'); bar.className = 'jp-bar';
-      const num = document.createElement('div'); num.className = 'jp-num'; num.textContent = b + 1;
+      const num = document.createElement('div'); num.className = 'jp-num'; num.textContent = B[b].num;
       const notes = document.createElement('div'); notes.className = 'jp-notes';
       bar.appendChild(num); bar.appendChild(notes); jpBox.appendChild(bar); bars.push(notes); barEls.push(bar);
     }
     items.forEach(function (it, idx) {
-      const b = Math.min(Math.floor((it.s + EPS) / bpb), state.nBars - 1);
+      const b = Math.max(0, barAt(it.s)); it.key = keyAt(it.s);
       const d = it.d; let under = 0, dot = false, dashes = 0;
       if (d < 1 - EPS) {
         if (Math.abs(d - 0.75) < EPS) { under = 1; dot = true; } else if (d <= 0.25 + EPS) under = 2; else under = 1;
@@ -276,7 +333,7 @@
       el.className = 'jp-n' + (under ? ' jp-u' + under : '');
       el.dataset.idx = idx;
       const dEl = document.createElement('span'); dEl.className = 'jp-d';
-      const j = it.m === null ? { deg: '0', oct: 0 } : jp(it.m);
+      const j = it.m === null ? { deg: '0', oct: 0 } : jp(it.m, it.key);
       if (j.deg.charAt(0) === '#') { const a = document.createElement('span'); a.className = 'acc'; a.textContent = '#'; dEl.appendChild(a); }
       const dn = document.createElement('span'); dn.className = 'jp-dn'; dn.textContent = j.deg.replace('#', ''); dEl.appendChild(dn);
       if (j.oct > 0) { const h = document.createElement('span'); h.className = 'hi'; h.textContent = '•'.repeat(j.oct); dEl.appendChild(h); }
@@ -284,6 +341,7 @@
       if (dot) { const t = document.createElement('span'); t.className = 'dot'; t.textContent = '.'; dEl.appendChild(t); }
       const lEl = document.createElement('span'); lEl.className = 'jp-l';
       el.appendChild(dEl); el.appendChild(lEl);
+      if (s.hasLyrics) { const y = document.createElement('span'); y.className = 'jp-ly'; y.textContent = it.ly || ''; el.appendChild(y); }
       bars[b].appendChild(el);
       for (let k = 0; k < dashes; k++) { const ds = document.createElement('span'); ds.className = 'jp-dash'; ds.textContent = '–'; bars[b].appendChild(ds); }
       it.el = el; it.lEl = lEl; it.bar = b;
@@ -293,7 +351,7 @@
     lastIdx = -2; jpForceScroll = true;
   }
   function refreshJpLabels() {
-    state.items.forEach(function (it) { it.lEl.textContent = it.m === null ? '' : (state.labelMode === 2 ? '' : label(it.m)); });
+    state.items.forEach(function (it) { it.lEl.textContent = it.m === null ? '' : (state.labelMode === 2 ? '' : label(it.m, it.key)); });
   }
   function findIdx(pos) {
     const items = state.items;
@@ -361,7 +419,8 @@
     const top = H - kbH; const showBeats = 6; const ppb = top / showBeats;
     g2.clearRect(0, 0, W, H);
     g2.strokeStyle = '#ffffff14'; g2.lineWidth = 1;
-    for (let b = Math.ceil(pos / state.bpb) * state.bpb; b < pos + showBeats; b += state.bpb) {
+    for (let i = Math.max(0, barAt(pos)); i < state.bars.length; i++) {
+      const b = state.bars[i].s; if (b < pos) continue; if (b > pos + showBeats) break;
       const y = top - (b - pos) * ppb; g2.beginPath(); g2.moveTo(0, y); g2.lineTo(W, y); g2.stroke();
     }
     const active = {};
@@ -399,9 +458,9 @@
 
   // ---------- 資訊欄 ----------
   let lastPanel = '', lastDots = '';
-  function renderDots(cur) {
+  function renderDots(cur, n) {
     let h = '';
-    for (let i = 0; i < state.bpb; i++) h += '<i' + (i <= cur ? ' class="on"' : '') + '></i>';
+    for (let i = 0; i < n; i++) h += '<i' + (i <= cur ? ' class="on"' : '') + '></i>';
     return h;
   }
   function updatePanel(pos, idx) {
@@ -412,13 +471,16 @@
     $('timeText').textContent = timeStr; $('piTime').textContent = timeStr;
     $('seek').value = Math.max(0, Math.min(pos, s.totalBeats));
     const inSong = pos >= 0 && pos < s.totalBeats;
-    const bar = inSong ? Math.floor(pos / state.bpb) : -1;
-    const beatInBar = inSong ? Math.floor(pos - bar * state.bpb + EPS) : -1;
+    const bar = inSong ? barAt(pos) : -1, B = state.bars[Math.max(0, bar)];
+    const beatInBar = inSong ? Math.floor((pos - B.s) / B.beatLen + EPS) : -1;
+    const k = keyAt(Math.max(0, pos));
     const dk = bar + ':' + beatInBar;
     if (dk !== lastDots) {
       lastDots = dk;
-      const h = renderDots(beatInBar); $('piDots').innerHTML = h; $('miniDots').innerHTML = h;
-      $('piBar').textContent = (bar >= 0 ? bar + 1 : '—') + ' / ' + state.nBars;
+      const h = renderDots(beatInBar, B.beats); $('piDots').innerHTML = h; $('miniDots').innerHTML = h;
+      $('piBar').textContent = bar >= 0 ? (B.num === String(bar + 1) ? (bar + 1) + ' / ' + state.nBars : '第 ' + B.num + ' 小節（' + (bar + 1) + '/' + state.nBars + '）') : '— / ' + state.nBars;
+      $('piMeter').textContent = B.meter;
+      if (k !== state.curKey) { state.curKey = k; $('piKey').textContent = k.label; lastPanel = ''; }
     }
     const bpm = Math.round(curBpm());
     const key = idx + '|' + bpm + '|' + state.labelMode;
@@ -428,16 +490,16 @@
     for (let i = Math.max(0, idx + 1); i < state.items.length; i++) if (state.items[i].m !== null) { nx = state.items[i]; break; }
     if (idx < 0) nx = state.items.find(function (x) { return x.m !== null; }) || null;
     if (it && it.m !== null) {
-      $('nowDigit').textContent = digitText(it.m);
-      $('nowName').textContent = fullName(it.m) + ' · ' + solfege(it.m) + ' · ' + freq(it.m).toFixed(0) + ' Hz';
+      $('nowDigit').textContent = digitText(it.m, it.key);
+      $('nowName').textContent = fullName(it.m, it.key) + ' · ' + solfege(it.m, it.key) + ' · ' + freq(it.m).toFixed(0) + ' Hz';
     } else if (it) { $('nowDigit').textContent = '0'; $('nowName').textContent = '休止'; }
     else { $('nowDigit').textContent = '—'; $('nowName').textContent = '—'; }
-    if (nx) { $('nextDigit').textContent = digitText(nx.m); $('nextName').textContent = fullName(nx.m) + ' · ' + freq(nx.m).toFixed(0) + ' Hz'; }
+    if (nx) { $('nextDigit').textContent = digitText(nx.m, nx.key); $('nextName').textContent = fullName(nx.m, nx.key) + ' · ' + freq(nx.m).toFixed(0) + ' Hz'; }
     else { $('nextDigit').textContent = '—'; $('nextName').textContent = '—'; }
     $('nowBpm').textContent = '≈ ' + bpm + ' BPM';
     $('miniNow').textContent = $('nowDigit').textContent;
     $('miniLine1').textContent = '現在 ' + $('nowName').textContent.split(' · ')[0] + '　下一個 ' + $('nextDigit').textContent;
-    $('miniLine2').textContent = '1 = ' + LETTER[state.tonic] + ' · ' + s.meter + ' · ≈' + bpm + ' BPM';
+    $('miniLine2').textContent = state.curKey.label + ' · ' + B.meter + ' · ≈' + bpm + ' BPM';
   }
 
   function frame() {
@@ -465,11 +527,13 @@
   }
   function loopLabel() {
     const L = state.loop; if (!L) return '';
-    return (L.a === L.b ? '第 ' + (L.a + 1) + ' 小節' : '第 ' + (L.a + 1) + '–' + (L.b + 1) + ' 小節') + (L.count ? '・第 ' + (L.count + 1) + ' 遍' : '');
+    const B = state.bars;
+    return (L.a === L.b ? '第 ' + B[L.a].num + ' 小節' : '第 ' + B[L.a].num + '–' + B[L.b].num + ' 小節') + (L.count ? '・第 ' + (L.count + 1) + ' 遍' : '');
   }
   function setLoop(barA, barB) {
     const a = Math.min(barA, barB), b = Math.max(barA, barB);
-    state.loop = { a: a, b: b, s: a * state.bpb, e: Math.min((b + 1) * state.bpb, state.song.totalBeats), count: 0 };
+    const B = state.bars;
+    state.loop = { a: a, b: b, s: B[a].s, e: Math.min(B[b].s + B[b].len, state.song.totalBeats), count: 0 };
     state.pick = 0; markLoop(); updateLoopUI();
     if (!inLoop(currentBeat())) seekTo(state.loop.s);
     toast('循環 ' + loopLabel() + '，按 ▶ 反覆練；按 ✕ 取消', 3500);
@@ -745,6 +809,75 @@
     });
   };
 
+
+  // ---------- 匯入 MusicXML（存在這台裝置的瀏覽器） ----------
+  const IMP_KEY = 'p2.imported';
+  function loadImported() {
+    try { const a = JSON.parse(localStorage.getItem(IMP_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  let sessionImports = []; // 存不進瀏覽器時，只留在這次開著的頁面
+  function allSongs() {
+    const stored = loadImported();
+    return SongLib.songs.concat(stored, sessionImports.filter(function (x) { return !stored.some(function (y) { return y.id === x.id; }); }));
+  }
+  function renderSongList() {
+    const sl = $('songList'); sl.innerHTML = '';
+    function add(s, del) {
+      const row = document.createElement('div'); row.className = 'song-row';
+      const b = document.createElement('button'); b.className = 'drawer-item'; b.dataset.id = s.id;
+      b.innerHTML = (s.imported ? '📄' : '🎵') + ' <span></span><small></small>';
+      b.querySelector('span').textContent = s.title;
+      b.querySelector('small').textContent = s.imported ? (s.composer + '・' + s.bars.length + ' 小節・' + s.importedAt + ' 匯入') : s.composer;
+      b.onclick = function () { showView('play'); loadSong(s); toast('已載入〈' + s.title + '〉'); };
+      b.classList.toggle('active', !!state.song && state.song.id === s.id);
+      row.appendChild(b);
+      if (del) {
+        const x = document.createElement('button'); x.className = 'song-del'; x.textContent = '✕'; x.setAttribute('aria-label', '刪除〈' + s.title + '〉');
+        x.onclick = function (e) { e.stopPropagation(); askDelete(s); };
+        row.appendChild(x);
+      }
+      sl.appendChild(row);
+    }
+    SongLib.songs.forEach(function (s) { add(s, false); });
+    const imp = allSongs().filter(function (s) { return s.imported; });
+    if (imp.length) {
+      const h = document.createElement('div'); h.className = 'drawer-sec'; h.textContent = '我匯入的樂譜'; sl.appendChild(h);
+      imp.forEach(function (s) { add(s, true); });
+    }
+  }
+  function askDelete(s) {
+    confirmModal('刪除匯入的樂譜？', '〈' + s.title + '〉會從這台裝置的瀏覽器刪掉，它的對拍和早晚微調也一起刪。你電腦裡原本的樂譜檔不受影響。', function () {
+      try { localStorage.setItem(IMP_KEY, JSON.stringify(loadImported().filter(function (x) { return x.id !== s.id; }))); } catch (e) { /* ignore */ }
+      sessionImports = sessionImports.filter(function (x) { return x.id !== s.id; });
+      try {
+        const kill = [];
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf('p2.sync:' + s.id + ':') === 0 || k.indexOf('p2.offset:' + s.id + ':') === 0) kill.push(k); }
+        kill.forEach(function (k) { localStorage.removeItem(k); });
+      } catch (e) { /* ignore */ }
+      if (state.song && state.song.id === s.id) loadSong(SongLib.songs[0]);
+      renderSongList(); toast('已刪除〈' + s.title + '〉');
+    });
+  }
+  async function importFile(file) {
+    if (!file) return;
+    openDrawer(false); toast('讀取樂譜中…', 8000);
+    let song;
+    try { song = await MusicXML.fromFile(file); }
+    catch (e) { toast('匯入失敗：' + e.message, 6000); return; }
+    let saved = true;
+    try {
+      const list = loadImported().filter(function (x) { return x.id !== song.id; });
+      list.push(song); localStorage.setItem(IMP_KEY, JSON.stringify(list));
+    } catch (e) { saved = false; sessionImports = sessionImports.filter(function (x) { return x.id !== song.id; }).concat([song]); }
+    showView('play'); loadSong(song); renderSongList();
+    const w = song.warnings.length;
+    toast('已匯入〈' + song.title + '〉：' + song.bars.length + ' 小節' + (w ? '，有 ' + w + ' 個地方沒完全照做，寫在歌曲介紹裡' : '') +
+      (saved ? '' : '。這台裝置的瀏覽器空間不夠，關掉頁面後就不見'), 6000);
+  }
+  $('btnImport').onclick = function () { $('fileImport').value = ''; $('fileImport').click(); };
+  $('optImport').onclick = function () { $('kebabMenu').hidden = true; $('btnImport').click(); };
+  $('fileImport').addEventListener('change', function () { importFile(this.files && this.files[0]); });
+
   // ---------- 元件：Modal（只用在刪除確認） ----------
   let modalYes = null;
   function confirmModal(title, text, onYes) {
@@ -843,17 +976,11 @@
   function init() {
     $('verTag').textContent = VERSION;
     $('optLabelVal').textContent = LABEL_NAMES[state.labelMode];
-    const sl = $('songList');
-    SongLib.songs.forEach(function (s) {
-      const b = document.createElement('button'); b.className = 'drawer-item'; b.dataset.id = s.id;
-      b.innerHTML = '🎵 <span></span><small></small>';
-      b.querySelector('span').textContent = s.title; b.querySelector('small').textContent = s.composer;
-      b.onclick = function () { showView('play'); loadSong(s); toast('已載入〈' + s.title + '〉'); };
-      sl.appendChild(b);
-    });
+    renderSongList();
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent)) $('fileImport').removeAttribute('accept'); // iPhone 的檔案 app 認不得 .musicxml 時會變灰
     let saved = null, mode = 'jianpu';
     try { saved = localStorage.getItem('piano.song'); mode = localStorage.getItem('piano.mode') || 'jianpu'; } catch (e) { /* ignore */ }
-    const first = SongLib.songs.find(function (s) { return s.id === saved; }) || SongLib.songs[0];
+    const first = allSongs().find(function (s) { return s.id === saved; }) || SongLib.songs[0];
     document.body.classList.toggle('mobile', isMobile());
     loadSong(first);
     setMode(mode === 'roll' ? 'roll' : 'jianpu');
@@ -865,5 +992,5 @@
   init();
 
   // 給自動測試用
-  window.__p2 = { state: state, setLoop: setLoop, clearLoop: clearLoop, setOffset: setOffset, tapNote: tapNote, currentBeat: currentBeat, timeToBeat: timeToBeat, beatToTime: beatToTime, findIdx: findIdx, selectVideo: selectVideo, tap: tap, finishTap: finishTap, startTap: startTap };
+  window.__p2 = { state: state, importFile: importFile, allSongs: allSongs, loadSong: loadSong, setLoop: setLoop, clearLoop: clearLoop, setOffset: setOffset, tapNote: tapNote, currentBeat: currentBeat, timeToBeat: timeToBeat, beatToTime: beatToTime, findIdx: findIdx, selectVideo: selectVideo, tap: tap, finishTap: finishTap, startTap: startTap };
 })();

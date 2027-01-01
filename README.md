@@ -19,3 +19,6 @@
 
 ## v0.2 測試版（`v2/` 資料夾）
 新版面：左上影片、右側即時資訊、底部簡譜跟著亮，可切換鋼琴落鍵；影片對拍（每小節按一下，存在瀏覽器）。共用根目錄的 `config.js`、`songs.js`、`pcloud.js`。網址：`/score-to-piano/v2/`。首頁（v0.1）不受影響。
+
+## 匯入樂譜（v2 測試版）
+`v2/musicxml.js` 是自己寫的 MusicXML 解析程式，讀 .musicxml／.xml 和壓縮的 .mxl（用瀏覽器內建的 DecompressionStream 解壓）。匯入的曲子存在瀏覽器 localStorage 的 `p2.imported`，不會上傳。沒支援：D.C.／D.S.／Coda 跳段、中途換速度（只用第一個速度）、裝飾音、打擊樂、第 2 段以後的歌詞、力度和踏板。

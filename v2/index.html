@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>琴譜變演奏 測試版</title>
 <meta name="description" content="影片加簡譜同步播放：左上影片、右邊即時資訊、底部簡譜跟著亮，也能切換成鋼琴落鍵畫面">
-<link rel="stylesheet" href="style.css?v=0.3.0">
+<link rel="stylesheet" href="style.css?v=0.4.0">
 </head>
 <body>
 <header class="topbar">
@@ -16,6 +16,7 @@
   </div>
   <button class="icon-btn" id="btnKebab" aria-label="更多設定" data-tip="更多設定">⋮</button>
   <div class="kebab-menu" id="kebabMenu" role="menu" hidden>
+    <button role="menuitem" id="optImport">匯入 MusicXML 樂譜</button>
     <button role="menuitem" id="optTap">對拍：記錄每小節的時間</button>
     <button role="menuitem" id="optClearTap">清除這支影片的對拍</button>
     <button role="menuitem" id="optLabel">音名顯示：<span id="optLabelVal">Do Re Mi</span></button>
@@ -29,6 +30,8 @@
   <div class="drawer-head">琴譜變演奏 <span class="ver" id="verTag"></span></div>
   <div class="drawer-sec">曲庫</div>
   <div id="songList"></div>
+  <button class="drawer-item import" id="btnImport">📥 匯入 MusicXML 樂譜<small>.musicxml、.xml 或 .mxl，會存在這台裝置</small></button>
+  <input type="file" id="fileImport" accept=".musicxml,.xml,.mxl,application/xml,text/xml,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
   <div class="drawer-sec">其他</div>
   <button class="drawer-item" data-view="videos">🎬 選演奏影片（pCloud）</button>
   <button class="drawer-item" data-view="about">ℹ️ 說明與版本</button>
@@ -119,6 +122,7 @@
           <div class="intro-h">歌曲介紹</div>
           <p id="songIntro">—</p>
           <div id="songInfo"></div>
+          <div class="import-warn" id="importWarn" hidden></div>
         </div>
         <details class="acc">
           <summary>簡譜怎麼看</summary>
@@ -157,6 +161,7 @@
       <li><b>點簡譜上的音</b>可以跳到那裡。</li>
       <li><b>循環練習：</b>在簡譜上按住拖曳選幾小節（手機要按住半秒再拖），或按「🔁 循環練習」再點起點和終點小節。按 ▶ 會一直重播那幾小節，按 ✕ 或 Esc 取消。合成鋼琴和影片都能用。</li>
       <li><b>影片早晚微調：</b>選了影片後，控制列會出現「−0.5 −0.1 影片對齊 +0.1 +0.5」。影片裡的歌比譜晚開始就按 +，早開始就按 −，點中間的字歸零。可以和對拍一起用，也記在這台裝置。</li>
+      <li><b>匯入樂譜：</b>按「☰ → 📥 匯入 MusicXML 樂譜」，選做譜軟體匯出的 .musicxml、.xml 或 .mxl。會讀音符、歌詞（第 1 段）、調號、拍號、速度、弱起小節和反覆記號，存在這台裝置的瀏覽器；換一台電腦或手機要再匯入一次。不要了可以在曲庫按 ✕ 刪掉。</li>
       <li>iPhone 沒聲音：先關掉側邊靜音鍵，再按「⋮ → 聲音測試」。</li>
     </ul>
     <button class="btn ghost" data-view="play">← 回到主畫面</button>
@@ -177,9 +182,10 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
 
-<script src="../config.js?v=0.3.0"></script>
-<script src="../songs.js?v=0.3.0"></script>
-<script src="../pcloud.js?v=0.3.0"></script>
-<script src="app.js?v=0.3.0"></script>
+<script src="../config.js?v=0.4.0"></script>
+<script src="../songs.js?v=0.4.0"></script>
+<script src="../pcloud.js?v=0.4.0"></script>
+<script src="musicxml.js?v=0.4.0"></script>
+<script src="app.js?v=0.4.0"></script>
 </body>
 </html>

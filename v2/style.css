@@ -224,3 +224,16 @@ body.mobile .page{padding-bottom:80px}
   .sync-tag{width:100%;margin-left:0;order:9}
   .offset{width:100%;justify-content:center}
 }
+
+/* 歌詞、匯入 */
+.jp-ly{font-size:13px;color:var(--text);margin-top:2px;min-height:16px;white-space:nowrap;max-width:64px;overflow:hidden;text-overflow:ellipsis}
+.jp-n.now .jp-ly{color:var(--accent);font-weight:700}
+@media (min-width: 900px){ .jp-ly{font-size:15px} }
+.song-row{display:flex;align-items:center;gap:4px}
+.song-row .drawer-item{flex:1;min-width:0}
+.song-del{flex:none;width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:var(--muted)}
+.song-del:hover{background:var(--panel2);color:var(--danger)}
+.drawer-item.import{border:1px dashed var(--line);margin-top:6px}
+.import-warn{margin-top:10px;border-top:1px solid var(--line);padding-top:8px;font-size:13px;color:var(--muted)}
+.import-warn .warn-h{color:var(--accent2);font-weight:700;margin-bottom:4px}
+.import-warn ul{margin:0;padding-left:18px;line-height:1.7}
