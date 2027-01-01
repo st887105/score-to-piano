@@ -277,7 +277,7 @@
     const s = state.song;
     const vname = state.video ? state.video.name.replace(/\.[^.]+$/, '') : '';
     $('piWho').textContent = (s && s.performer) || (state.video ? vname : '瀏覽器合成鋼琴');
-    $('piRole').textContent = (s && s.role) || (state.video ? '影片演出' : '右手旋律＋左手伴奏');
+    $('piRole').textContent = (s && s.role) || (state.video ? '影片演出' : s && s.imported ? '簡譜是旋律，其餘聲部當伴奏' : '右手旋律＋左手伴奏');
     $('songIntro').textContent = (s && (s.intro || INTRO[s.id])) || '這首曲子還沒有介紹。';
     const wl = $('importWarn');
     if (s && s.imported) {
